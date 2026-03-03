@@ -739,6 +739,7 @@ struct TCCState {
     unsigned char verbose; /* if true, display some information during compilation */
     unsigned char nostdinc; /* if true, no standard headers are added */
     unsigned char nostdlib; /* if true, no standard libraries are added */
+    unsigned char nodefaultlibs; /* if true, skip implicit libc/libtcc1 while keeping start/end files */
     unsigned char nostdlib_paths; /* if true, the default paths are not searched for libraries */
     unsigned char nocommon; /* if true, do not use common symbols for .bss data */
     unsigned char static_link; /* if true, static linking is performed */
@@ -1011,6 +1012,7 @@ struct TCCState {
     int nb_files; /* number thereof */
     int nb_libraries; /* number of libs thereof */
     char *outfile; /* output filename */
+    char *print_file_name; /* option -print-file-name */
     char *deps_outfile; /* option -MF */
     int argc;
     char **argv;
@@ -1327,6 +1329,8 @@ ST_FUNC int normalized_PATHCMP(const char *f1, const char *f2);
 #define OPT_PRINT_DIRS 4
 #define OPT_AR 5
 #define OPT_IMPDEF 6
+#define OPT_PRINT_LIBGCC_FILE_NAME 7
+#define OPT_PRINT_FILE_NAME 8
 #define OPT_M32 32
 #define OPT_M64 64
 

@@ -1814,7 +1814,7 @@ ST_FUNC void tcc_add_runtime(TCCState *s1)
     tcc_add_pragma_libs(s1);
 
     /* add libc */
-    if (!s1->nostdlib) {
+    if (!s1->nostdlib && !s1->nodefaultlibs) {
         int lpthread = s1->option_pthread;
 
 #ifdef CONFIG_TCC_BCHECK
@@ -1989,9 +1989,9 @@ static void fill_local_got_entries(TCCState *s1)
 	    int sym_index = ELFW(R_SYM) (rel->r_info);
 	    ElfW(Sym) *sym = &((ElfW(Sym) *) symtab_section->data)[sym_index];
 	    struct sym_attr *attr = get_sym_attr(s1, sym_index, 0);
-	    unsigned offset = attr->got_offset;
-	    if (offset != rel->r_offset - s1->got->sh_addr)
-	        tcc_error_noabort("fill_local_got_entries: huh?");
+	    unsigned offset = rel->r_offset - s1->got->sh_addr;
+	    if (attr)
+	        attr->got_offset = offset;
 	    rel->r_info = ELFW(R_INFO)(0, R_RELATIVE);
 #if SHT_RELX == SHT_RELA
 	    rel->r_addend = sym->st_value;
@@ -3455,6 +3455,8 @@ invalid:
 #elif defined TCC_TARGET_RISCV64
                     && type != R_RISCV_ALIGN
                     && type != R_RISCV_RELAX
+                    && type != R_RISCV_CALL
+                    && type != R_RISCV_CALL_PLT
 #endif
                    ) {
                 invalid_reloc:

@@ -941,6 +941,7 @@ LIBTCCAPI void tcc_delete(TCCState *s1)
     tcc_free(s1->fini_symbol);
     tcc_free(s1->mapfile);
     tcc_free(s1->outfile);
+    tcc_free(s1->print_file_name);
     tcc_free(s1->deps_outfile);
 #if defined TCC_TARGET_MACHO
     tcc_free(s1->install_name);
@@ -1491,6 +1492,10 @@ static int tcc_set_linker(TCCState *s, const char *optarg)
 #endif
         } else if (link_option(&o, "as-needed")) {
             ignoring = 1;
+        } else if (link_option(&o, "x")) {
+            ignoring = 1;
+        } else if (link_option(&o, "warn-shared-textrel")) {
+            ignoring = 1;
         } else if (link_option(&o, "O")) {
             ignoring = 1;
         } else if (link_option(&o, "z=")) {
@@ -1556,7 +1561,11 @@ enum {
     TCC_OPTION_include,
     TCC_OPTION_nostdinc,
     TCC_OPTION_nostdlib,
+    TCC_OPTION_nodefaultlibs,
     TCC_OPTION_print_search_dirs,
+    TCC_OPTION_print_libgcc_file_name,
+    TCC_OPTION_print_file_name,
+    TCC_OPTION_sysroot,
     TCC_OPTION_rdynamic,
     TCC_OPTION_pthread,
     TCC_OPTION_run,
@@ -1667,7 +1676,13 @@ static const TCCOption tcc_options[] = {
     { "include", TCC_OPTION_include, TCC_OPTION_HAS_ARG },
     { "nostdinc", TCC_OPTION_nostdinc, 0 },
     { "nostdlib", TCC_OPTION_nostdlib, 0 },
+    { "nodefaultlibs", TCC_OPTION_nodefaultlibs, 0 },
     { "print-search-dirs", TCC_OPTION_print_search_dirs, 0 },
+    { "print-libgcc-file-name", TCC_OPTION_print_libgcc_file_name, 0 },
+    { "-print-libgcc-file-name", TCC_OPTION_print_libgcc_file_name, 0 },
+    { "print-file-name", TCC_OPTION_print_file_name, TCC_OPTION_HAS_ARG | TCC_OPTION_NOSEP },
+    { "-print-file-name", TCC_OPTION_print_file_name, TCC_OPTION_HAS_ARG | TCC_OPTION_NOSEP },
+    { "-sysroot", TCC_OPTION_sysroot, TCC_OPTION_HAS_ARG },
     { "w", TCC_OPTION_w, 0 },
     { "E", TCC_OPTION_E, 0},
     { "M", TCC_OPTION_M, 0},
@@ -1767,6 +1782,29 @@ static int set_flag(TCCState *s, const FlagDef *flags, const char *name)
         }
     }
     return ret;
+}
+
+static void tcc_set_sysroot_paths(TCCState *s, const char *optarg)
+{
+    char buf[1024];
+
+    if (optarg[0] == '=')
+        ++optarg;
+    if (!*optarg)
+        return;
+
+    snprintf(buf, sizeof(buf), "%s/usr/include", optarg);
+    tcc_add_sysinclude_path(s, buf);
+    snprintf(buf, sizeof(buf), "%s/usr/local/include", optarg);
+    tcc_add_sysinclude_path(s, buf);
+
+    snprintf(buf, sizeof(buf), "%s/usr/lib", optarg);
+    tcc_add_library_path(s, buf);
+    tcc_split_path(s, &s->crt_paths, &s->nb_crt_paths, buf);
+
+    snprintf(buf, sizeof(buf), "%s/lib", optarg);
+    tcc_add_library_path(s, buf);
+    tcc_split_path(s, &s->crt_paths, &s->nb_crt_paths, buf);
 }
 
 static const char dumpmachine_str[] =
@@ -1879,6 +1917,20 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
     int optind = 1, empty = 1, x;
     char **argv = *pargv;
     int argc = *pargc;
+
+    if (argc > 0 && argv[0] && strstr(tcc_basename(argv[0]), "minix")) {
+        tcc_define_symbol(s, "__minix", NULL);
+        tcc_define_symbol(s, "__minix__", NULL);
+        tcc_define_symbol(s, "__ELF__", "1");
+        tcc_define_symbol(s, "__PCC__", "1");
+        tcc_undefine_symbol(s, "__linux");
+        tcc_undefine_symbol(s, "__linux__");
+        tcc_undefine_symbol(s, "__gnu_linux__");
+        tcc_define_symbol(s, "scall", "ecall");
+        tcc_define_symbol(s, "move", "mv");
+        tcc_define_symbol(s, "fscsr", "csrrw x0, fcsr,");
+        s->unwind_tables = 0;
+    }
 
     s->link_optind = s->link_argc;
 
@@ -2043,6 +2095,12 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
         case TCC_OPTION_nostdlib:
             s->nostdlib = 1;
             break;
+        case TCC_OPTION_nodefaultlibs:
+            s->nodefaultlibs = 1;
+            break;
+        case TCC_OPTION_sysroot:
+            tcc_set_sysroot_paths(s, optarg);
+            break;
         case TCC_OPTION_run:
 #ifdef TCC_IS_NATIVE
             /* When from script "#!/usr/bin/tcc -run <options>",
@@ -2117,6 +2175,8 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
         case TCC_OPTION_MM:
             s->just_deps = 1;
             s->gen_deps = 1;
+            if (!s->output_type)
+                s->output_type = TCC_OUTPUT_OBJ;
             if (!s->deps_outfile)
                 tcc_set_str(&s->deps_outfile, "-");
             break;
@@ -2190,6 +2250,15 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
             goto extra_action;
         case TCC_OPTION_print_search_dirs:
             x = OPT_PRINT_DIRS;
+            goto extra_action;
+        case TCC_OPTION_print_libgcc_file_name:
+            x = OPT_PRINT_LIBGCC_FILE_NAME;
+            goto extra_action;
+        case TCC_OPTION_print_file_name:
+            if (*optarg == '=')
+                ++optarg;
+            tcc_set_str(&s->print_file_name, optarg);
+            x = OPT_PRINT_FILE_NAME;
             goto extra_action;
         case TCC_OPTION_impdef:
             x = OPT_IMPDEF;

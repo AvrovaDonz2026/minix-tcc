@@ -3601,6 +3601,8 @@ static const char * const target_os_defs =
     "__FreeBSD_kernel__\0"
 # elif TARGETOS_NetBSD
     "__NetBSD__\0"
+    "__minix\0"
+    "__minix__\0"
 # elif TARGETOS_OpenBSD
     "__OpenBSD__\0"
 # else
@@ -3691,7 +3693,7 @@ ST_FUNC void preprocess_start(TCCState *s1, int filetype)
     s1->pack_stack[0] = 0;
     s1->pack_stack_ptr = s1->pack_stack;
 
-    set_idnum('$', !is_asm && s1->dollars_in_identifiers ? IS_ID : 0);
+    set_idnum('$', s1->dollars_in_identifiers ? IS_ID : 0);
     set_idnum('.', is_asm ? IS_ID : 0);
 
     if (!(filetype & AFF_TYPE_ASM)) {

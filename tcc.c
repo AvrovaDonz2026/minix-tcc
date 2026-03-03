@@ -285,6 +285,16 @@ static unsigned getclock_ms(void)
 #endif
 }
 
+static int has_dash_S(int argc, char **argv)
+{
+    int i;
+    for (i = 1; i < argc; ++i) {
+        if (argv[i] && 0 == strcmp(argv[i], "-S"))
+            return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     TCCState *s, *s1;
@@ -294,6 +304,15 @@ int main(int argc, char **argv)
     int argc0 = argc;
     char **argv0 = argv;
     FILE *ppfp = stdout;
+    const char *fallback_s;
+
+    fallback_s = getenv("TCC_FALLBACK_S");
+    if (fallback_s && *fallback_s && has_dash_S(argc0, argv0)) {
+        argv0[0] = (char *)fallback_s;
+        execv(fallback_s, argv0);
+        perror(fallback_s);
+        return 1;
+    }
 
 redo:
     argc = argc0, argv = argv0;
@@ -324,6 +343,50 @@ redo:
             set_environment(s);
             tcc_set_output_type(s, TCC_OUTPUT_MEMORY);
             print_search_dirs(s);
+        }
+        if (opt == OPT_PRINT_LIBGCC_FILE_NAME) {
+            set_environment(s);
+            tcc_set_output_type(s, TCC_OUTPUT_MEMORY);
+            printf("%s/%s%s\n", s->library_paths[0], CONFIG_TCC_CROSSPREFIX, TCC_LIBTCC1);
+        }
+        if (opt == OPT_PRINT_FILE_NAME) {
+            int i;
+            char buf[1024];
+            const char *name = s->print_file_name ? s->print_file_name : "";
+            const char *out = name;
+            set_environment(s);
+            tcc_set_output_type(s, TCC_OUTPUT_MEMORY);
+            if (strchr(name, '/')) {
+                out = name;
+            } else {
+                for (i = 0; i < s->nb_crt_paths; ++i) {
+                    snprintf(buf, sizeof(buf), "%s/%s", s->crt_paths[i], name);
+                    if (access(buf, R_OK) == 0) {
+                        out = buf;
+                        goto print_file_name_done;
+                    }
+                }
+                for (i = 0; i < s->nb_library_paths; ++i) {
+                    snprintf(buf, sizeof(buf), "%s/%s", s->library_paths[i], name);
+                    if (access(buf, R_OK) == 0) {
+                        out = buf;
+                        goto print_file_name_done;
+                    }
+                }
+                {
+                    const char *destdir = getenv("DESTDIR");
+                    if (destdir && *destdir) {
+                        snprintf(buf, sizeof(buf), "%s/usr/lib/%s", destdir, name);
+                        if (access(buf, R_OK) == 0) {
+                            out = buf;
+                            goto print_file_name_done;
+                        }
+                    }
+                }
+                out = name;
+            }
+        print_file_name_done:
+            printf("%s\n", out);
         }
         if (opt) {
             if (opt < 0) err:
